@@ -73,7 +73,7 @@ function App() {
 
   if (!token) return <main className="auth-shell">
     <section className="auth-card">
-      <div className="brand-mark">T</div><p className="eyebrow">DOCKER HANDS-ON PROJECT</p>
+      <div className="brand-mark">T</div><p className="eyebrow">DOCKER HANDS-ON PROJECT · VERSION 2.0</p>
       <h1>TaskFlow</h1><p className="muted">A simple space to organize your work.</p>
       <form onSubmit={authenticate}>
         {mode === 'register' && <label>Name<input required value={auth.name} onChange={e => setAuth({ ...auth, name: e.target.value })} /></label>}
