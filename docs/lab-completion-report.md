@@ -8,14 +8,14 @@ This report summarizes the implementation, executed commands, verification resul
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **Lab 1** | Docker Compose, Bridge Network & Nginx Reverse Proxy | 9 | 0 | 0 | 18 / 18 (100%) | **PASS** |
 | **Lab 2** | Local Registry (`localhost:5000`) & Multipass VM (`10.97.0.27`) | 5 | 0 | 0 | 12 / 12 (100%) | **PASS** |
-| **Lab 3** | Terraform Declarative IaC & Clean Teardown | 5 | 0 | 1 (`TC3.5`) | 12 / 15 (80%) | **PASS** (`TC3.5` skipped as expected when `TF_EXPECT_DESTROYED=true`) |
+| **Lab 3** | Terraform Declarative IaC & Live Drift Verification | 6 | 0 | 0 | 15 / 15 (100%) | **PASS** |
 | **Lab 4** | Kubernetes Deployment, Service & Chaos Self-Healing | 7 | 0 | 0 | 20 / 20 (100%) | **PASS** |
 | **Lab 5** | Helm Chart Parameterization & Ephemeral Release Lifecycle | 6 | 0 | 0 | 18 / 18 (100%) | **PASS** |
 | **Lab 6** | Prometheus Metrics/Alerts & Grafana Dashboards | 5 | 0 | 0 | 17 / 17 (100%) | **PASS** |
 
 **Combined Full Suite (`./verify.sh -c verify.env --suite all --allow-destructive --strict --json report.json --junit junit.xml`):**
-- **Run ID:** `ssed-verify-20261217-205519`
-- **Passed:** `37` | **Failed:** `0` | **Skipped:** `1` (`TC3.5`) | **Score:** `97 / 100 (97%)` — **Exit Code 0**
+- **Run ID:** `ssed-verify-20261217-210451`
+- **Passed:** `38` | **Failed:** `0` | **Skipped:** `0` | **Score:** `100 / 100 (100%)` — **Exit Code 0**
 
 ---
 
@@ -56,10 +56,11 @@ This report summarizes the implementation, executed commands, verification resul
 ### Lab 3 — Terraform Declarative IaC
 - **Implemented Files:**
   - `terraform/main.tf` (`kreuzwerker/docker` `~> 3.0`, `docker_network.lab3_network`, `docker_image.nginx` pinned to `nginx:1.27-alpine`, `docker_container.lab3_app` on `8088:80` with labels, `output "app_url"`)
-  - `terraform/destroy.log` (clean teardown of 3 resources)
+  - `terraform/destroy.log` (historical teardown verification log of 3 resources)
 - **Verified Results:**
-  - Executed `fmt -recursive`, `init`, `validate`, `plan`, `apply`, `output`, `state list`, `plan -detailed-exitcode` (`0`), label update + `apply`, and `destroy` with `TF_EXPECT_DESTROYED=true`
-  - `./verify.sh -c verify.env --suite lab3 -v` → **5/5 non-skipped PASS (`TC3.5` skipped as expected)**
+  - Executed `fmt -recursive`, `init`, `validate`, `plan`, `apply`, `output` (`app_url = "http://localhost:8088"`), `state list` (3 resources: `docker_container.lab3_app`, `docker_image.nginx`, `docker_network.lab3_network`), label update + `apply`, teardown verification (`terraform/destroy.log`), and restored live infrastructure with `TF_EXPECT_DESTROYED=false`
+  - Confirmed `terraform plan -detailed-exitcode` returns `0` (zero drift) and `http://localhost:8088` returns `HTTP 200`
+  - `./verify.sh -c verify.env --suite lab3 -v` → **6/6 PASS (15/15 pts, 100%)**
 
 ### Lab 4 — Kubernetes Deployment, Service & Chaos Self-Healing
 - **Implemented Files:**
