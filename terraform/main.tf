@@ -47,6 +47,11 @@ resource "docker_container" "lab3_app" {
     label = "managed-by"
     value = "terraform"
   }
+
+  labels {
+    label = "lab"
+    value = "lab3-iac"
+  }
 }
 
 output "app_url" {
