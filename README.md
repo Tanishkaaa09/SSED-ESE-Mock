@@ -261,3 +261,118 @@ Notes:
 * `--strict` enforces stricter static checks: base images in Dockerfiles must be pinned (no untagged images or `:latest`) and `.gitignore` must exclude Terraform state (the repository `.gitignore` already does).
 * `--allow-destructive` enables the live tests that delete a Kubernetes Pod and install/upgrade/rollback/uninstall the Helm chart in a temporary namespace. The cluster must be running and both Helm image tags must be available to it.
 * Tests needing unavailable prerequisites (e.g., Docker, Terraform, `kubectl`, Helm, or a configured VM/SSH key) are reported as `SKIP`; any `FAIL` makes the script exit non-zero.
+
+---
+
+## 4. Implementation & Operations Runbook (Completed Assignment)
+
+### Project Overview & Architecture
+TaskFlow is a full-stack task management application deployed across six progressive DevOps stages:
+- **Application Tier:** React + Vite SPA (`frontend/`) served by Nginx (`1.27-alpine`), proxying `/api/` and `/health` to a Node.js + Express REST API (`backend/`, port `3000` internal), backed by PostgreSQL (`postgres:16-alpine`, `5432`) and Redis (`redis:7-alpine`, `6379`).
+- **Reverse Proxy & Isolation (Lab 1):** Only Nginx port `80` is published on the host; `backend`, `postgres`, and `redis` communicate exclusively over the `taskflow-network` bridge network via Docker DNS.
+- **Registry & VM Deployment (Lab 2):** Versioned images (`1.0.0`) are published to a local OCI registry (`localhost:5000`) and deployed onto an Ubuntu 22.04 Multipass VM protected by UFW (`22/tcp` and `80/tcp` only).
+- **IaC (Lab 3):** `terraform/main.tf` provisions a Docker bridge network and version-pinned Nginx container (`http://localhost:8088`) using `kreuzwerker/docker`, verified for idempotency and cleanly torn down (`terraform/destroy.log`).
+- **Kubernetes & Helm (Labs 4–5):** `k8s/app.yaml` deploys the full stack on Minikube with 3 frontend replicas (`ssed-frontend-svc` `NodePort:30080`) and internal `ClusterIP` services (`ssed-backend-svc`, `backend`). `helm/ssed-makeup/` packages the frontend tier with parameterized `image.tag`, `replicaCount`, and `service.port` supporting `1.0.0` → `2.0.0` → rollback (`rev 3`) → uninstall.
+- **Observability (Lab 6):** `monitoring/docker-compose.yml` deploys `prom/prometheus:v3.17.0` (`9090`), `grafana/grafana:13.4.0` (`3000`), `prom/node-exporter:v1.9.1` (`9100`), and `gcr.io/cadvisor/cadvisor:v0.49.1` (`8085`) with provisioned Grafana datasource and 5-panel `TaskFlow Monitoring Dashboard`.
+
+### Setup & Execution Commands
+
+#### Environment Setup
+```bash
+cp .env.example .env
+# Edit .env with local credentials before starting Lab 1
+```
+
+#### Lab 1: Docker Compose & Nginx
+```bash
+docker compose config
+docker compose build
+docker compose up -d
+docker compose ps
+docker compose logs --tail=50
+docker exec ssed-ese-mock-frontend-1 nginx -t
+curl -i http://127.0.0.1/health
+```
+
+#### Lab 2: Local Registry & Multipass VM
+```bash
+docker run -d -p 5000:5000 --name ssed-registry registry:2
+docker build -t localhost:5000/ssed-frontend:1.0.0 ./frontend
+docker build -t localhost:5000/ssed-backend:1.0.0 ./backend
+docker push localhost:5000/ssed-frontend:1.0.0
+docker push localhost:5000/ssed-backend:1.0.0
+
+# Inside Multipass Ubuntu VM (configure insecure-registries for <HOST_IP>:5000 first)
+sudo ufw allow OpenSSH
+sudo ufw allow 80/tcp
+sudo ufw enable
+```
+
+#### Lab 3: Terraform Lifecycle
+```bash
+terraform -chdir=./terraform fmt -recursive
+terraform -chdir=./terraform init
+terraform -chdir=./terraform validate
+terraform -chdir=./terraform plan
+terraform -chdir=./terraform apply -auto-approve
+terraform -chdir=./terraform output
+terraform -chdir=./terraform state list
+terraform -chdir=./terraform plan -detailed-exitcode
+terraform -chdir=./terraform destroy -auto-approve 2>&1 | tee ./terraform/destroy.log
+```
+
+#### Lab 4: Kubernetes (Minikube)
+```bash
+minikube start
+minikube image load localhost:5000/ssed-backend:1.0.0
+minikube image load localhost:5000/ssed-frontend:1.0.0
+minikube image load localhost:5000/ssed-frontend:2.0.0
+
+# Create non-tracked ConfigMap and Secret once per fresh cluster
+kubectl create configmap postgres-init --from-file=backend/db/init.sql
+kubectl create secret generic taskflow-secret --from-env-file=.env
+
+kubectl apply -f ./k8s
+kubectl get deployments,pods,services
+```
+
+#### Lab 5: Helm Chart Lifecycle
+```bash
+helm lint --strict ./helm/ssed-makeup
+helm install ssed-release ./helm/ssed-makeup --set image.tag=1.0.0 --wait
+helm upgrade ssed-release ./helm/ssed-makeup --set image.tag=2.0.0 --atomic --wait
+helm history ssed-release
+helm rollback ssed-release 1 --wait
+helm uninstall ssed-release --wait
+```
+
+#### Lab 6: Prometheus & Grafana Monitoring
+```bash
+docker compose -f monitoring/docker-compose.yml up -d
+docker exec prometheus promtool check rules /etc/prometheus/alerts.yml
+docker compose -f monitoring/docker-compose.yml ps
+
+# Incident simulation
+docker compose stop backend
+curl -s http://127.0.0.1:9090/api/v1/alerts
+docker compose start backend
+```
+
+### Verification & Evidence
+Run individual suites or the full suite from Git Bash (`bash -l`) or WSL2:
+```bash
+./verify.sh -c verify.env --suite lab1 -v
+./verify.sh -c verify.env --suite lab2 -v
+./verify.sh -c verify.env --suite lab3 -v
+./verify.sh -c verify.env --suite lab4 --allow-destructive -v
+./verify.sh -c verify.env --suite lab5 --allow-destructive -v
+./verify.sh -c verify.env --suite lab6 -v
+./verify.sh -c verify.env --suite all --allow-destructive --strict --json report.json --junit junit.xml
+```
+See the full verification summary and evidence log in [docs/lab-completion-report.md](docs/lab-completion-report.md) and teardown output in [terraform/destroy.log](terraform/destroy.log).
+
+### Troubleshooting
+- **Windows `find` conflict in `verify.sh`:** Run `verify.sh` inside a Git Bash login shell (`"C:\Program Files\Git\bin\bash.exe" -l`) or WSL2 so GNU `/usr/bin/find` is used instead of `C:\Windows\System32\find.exe`.
+- **Port `3000` conflict (`TC1.7` vs Grafana):** Stop `monitoring/docker-compose.yml` (`docker compose -f monitoring/docker-compose.yml stop grafana`) when running `--suite lab1` in isolation if you want `127.0.0.1:3000` closed during `TC1.7`.
+- **Minikube startup DNS delay:** After `minikube start`, pods may briefly restart until `kube-system/coredns` is ready; wait ~30s for `ssed-backend` and `ssed-frontend` to reach `1/1 Running`.
+
