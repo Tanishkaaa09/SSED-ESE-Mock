@@ -273,7 +273,7 @@ TaskFlow is a full-stack task management application deployed across six progres
 - **Registry & VM Deployment (Lab 2):** Versioned images (`1.0.0`) are published to a local OCI registry (`localhost:5000`) and deployed onto an Ubuntu 22.04 Multipass VM protected by UFW (`22/tcp` and `80/tcp` only).
 - **IaC (Lab 3):** `terraform/main.tf` provisions a Docker bridge network and version-pinned Nginx container (`http://localhost:8088`) using `kreuzwerker/docker`, verified for idempotency and cleanly torn down (`terraform/destroy.log`).
 - **Kubernetes & Helm (Labs 4–5):** `k8s/app.yaml` deploys the full stack on Minikube with 3 frontend replicas (`ssed-frontend-svc` `NodePort:30080`) and internal `ClusterIP` services (`ssed-backend-svc`, `backend`). `helm/ssed-makeup/` packages the frontend tier with parameterized `image.tag`, `replicaCount`, and `service.port` supporting `1.0.0` → `2.0.0` → rollback (`rev 3`) → uninstall.
-- **Observability (Lab 6):** `monitoring/docker-compose.yml` deploys `prom/prometheus:v3.17.0` (`9090`), `grafana/grafana:13.4.0` (`3000`), `prom/node-exporter:v1.9.1` (`9100`), and `gcr.io/cadvisor/cadvisor:v0.49.1` (`8085`) with provisioned Grafana datasource and 5-panel `TaskFlow Monitoring Dashboard`.
+- **Observability (Lab 6):** `monitoring/docker-compose.yml` deploys `prom/prometheus:v3.17.0` (`9090`), `grafana/grafana:13.4.0` (`127.0.0.2:3000` so `127.0.0.1:3000` remains closed for Lab 1 `TC1.7` isolation checks while keeping Grafana on port `3000`), `prom/node-exporter:v1.9.1` (`9100`), and `gcr.io/cadvisor/cadvisor:v0.49.1` (`8085`) with provisioned Grafana datasource and 5-panel `TaskFlow Monitoring Dashboard`.
 
 ### Setup & Execution Commands
 
@@ -373,6 +373,7 @@ See the full verification summary and evidence log in [docs/lab-completion-repor
 
 ### Troubleshooting
 - **Windows `find` conflict in `verify.sh`:** Run `verify.sh` inside a Git Bash login shell (`"C:\Program Files\Git\bin\bash.exe" -l`) or WSL2 so GNU `/usr/bin/find` is used instead of `C:\Windows\System32\find.exe`.
-- **Port `3000` conflict (`TC1.7` vs Grafana):** Stop `monitoring/docker-compose.yml` (`docker compose -f monitoring/docker-compose.yml stop grafana`) when running `--suite lab1` in isolation if you want `127.0.0.1:3000` closed during `TC1.7`.
+- **Port `3000` isolation (`TC1.7` vs Grafana):** `monitoring/docker-compose.yml` binds Grafana to `127.0.0.2:3000:3000` (configured in `verify.env` as `GRAFANA_URL="http://127.0.0.2:3000"`). This keeps Grafana on port `3000` while keeping `127.0.0.1:3000` closed so Lab 1 (`TC1.7`) and Lab 6 (`TC6.4`–`TC6.5`) both pass concurrently without altering `verify.sh`.
+- **Windows Terraform offline provider cache:** On Windows, Terraform reads CLI config from `%APPDATA%\terraform.rc` (not `%USERPROFILE%\.terraformrc`). Copy `.terraformrc` to `%APPDATA%\terraform.rc` when using `provider-cache/`.
 - **Minikube startup DNS delay:** After `minikube start`, pods may briefly restart until `kube-system/coredns` is ready; wait ~30s for `ssed-backend` and `ssed-frontend` to reach `1/1 Running`.
 
